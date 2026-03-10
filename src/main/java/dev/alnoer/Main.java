@@ -14,7 +14,7 @@ public class Main {
         LOGGER.info("hi");
 
         Scanner scanner = new Scanner(System.in);
-        String str = scanner.nextLine();
+        String str = scanner.hasNextLine() ? scanner.nextLine() : "";
         LOGGER.info(StringProcessor.reverse(str));
         scanner.close();
 

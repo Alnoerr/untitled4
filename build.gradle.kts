@@ -1,6 +1,6 @@
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import java.util.Properties
+import java.util.*
 
 plugins {
     id("java")
@@ -58,19 +58,25 @@ abstract class GenerateBuildInfoTask : DefaultTask() {
     @get:Input
     abstract val gitCommitHash: Property<String>
 
+    @get:Input
+    abstract val buildNumber: Property<String>
+
     @TaskAction
     fun generate() {
         val username = System.getenv("USERNAME") ?: "unknown"
         val osName = System.getProperty("os.name") ?: "unknown"
         val javaVersion = System.getProperty("java.version") ?: "unknown"
         val buildTime = LocalDateTime.now()
-            .format(DateTimeFormatter.ofPattern("dd-MM-yyy HH:mm:ss"))
+            .format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm:ss"))
+
         val props = Properties().apply {
             setProperty("build.user", username)
             setProperty("build.os", osName)
             setProperty("build.java.version", javaVersion)
             setProperty("build.time", buildTime)
             setProperty("build.message", "hi")
+            setProperty("build.git.commit", gitCommitHash.get())
+            setProperty("build.number", buildNumber.get())
         }
 
         val file = outputFile.get().asFile
@@ -89,11 +95,47 @@ tasks.register<PrintInfoTask>("printInfo") {
 
 tasks.register<GenerateBuildInfoTask>("generateBuildInfo") {
     group = "Custom"
-    description = "Генерация файла с информацией о версии и дате сборки"
+    description = "Генерация файла с информацией о сборке"
+
     outputFile.set(file("src/main/resources/build-passport.properties"))
-    gitCommitHash.set("")
+
+    val hash = providers.exec {
+        commandLine("git", "log", "-n", "1", "--pretty=format:%H")
+    }.standardOutput.asText.map { it.trim() }
+    gitCommitHash.set(hash)
+
+    buildNumber.set(
+        providers.provider {
+            val f = file("src/main/resources/buildNumber")
+            if (f.exists()) f.readText().trim() else "0"
+        }
+    )
+
+    dependsOn("incrementBuildNumber")
 }
 
 tasks.named("processResources") {
-    dependsOn(tasks.named("generateBuildInfo"))
+    dependsOn(
+        tasks.named("generateBuildInfo")
+    )
+}
+
+tasks.register("incrementBuildNumber") {
+    val buildNumberFile = layout.projectDirectory.file("src/main/resources/buildNumber")
+
+    outputs.file(buildNumberFile)
+    outputs.upToDateWhen { false }
+
+    doLast {
+        val file = buildNumberFile.asFile
+
+        val current = if (file.exists()) {
+            file.readText().trim().toIntOrNull() ?: 0
+        } else {
+            file.parentFile.mkdirs()
+            0
+        }
+
+        file.writeText((current + 1).toString())
+    }
 }
